@@ -173,6 +173,7 @@ Configure these in your GitLab CI/CD settings:
 - `MAAP_OGC_EXECUTOR_CONTAINER_URL` - Full URL to the MAAP OGC executor container image
 - `MAAP_PRIVATE_DOCKER_REGISTRY` - Private Docker registry URL for MAAP images
 - `MAAP_PRIVATE_REGISTRY_TOKEN` - Authentication token for private registry access
+- `MAAP_OGC_EXECUTOR_ON_CHANGE` - What to do when the executor image no longer matches the one registered in HySDS under the same name and version: `fail` (default) stops the deployment, `update` imports the new image. Use `update` only in environments that follow a moving tag such as `develop`
 
 #### HySDS Configuration
 #### HySDS Configuration
