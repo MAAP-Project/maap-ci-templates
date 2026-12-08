@@ -279,6 +279,77 @@ deploy_to_hysds:
       else
         echo "Using cached ${VERDI_IMAGE}"
       fi
+    # Helper that prints the digests of an image in its source registry without pulling it
+    - |
+      cat > resolve_image_digests.py <<'PY'
+      import base64, hashlib, json, os, re, sys, time
+      import urllib.error, urllib.parse, urllib.request
+
+      ACCEPT = ", ".join([
+          "application/vnd.oci.image.index.v1+json",
+          "application/vnd.docker.distribution.manifest.list.v2+json",
+          "application/vnd.oci.image.manifest.v1+json",
+          "application/vnd.docker.distribution.manifest.v2+json",
+      ])
+
+
+      def fetch(url, headers):
+          for attempt in range(3):
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as resp:
+                      return resp.read()
+              except urllib.error.HTTPError as err:
+                  if attempt == 2 or (err.code != 429 and err.code < 500):
+                      raise
+              except OSError:
+                  if attempt == 2:
+                      raise
+              time.sleep(5 * (attempt + 1))
+
+
+      def token_for(challenge, host):
+          params = dict(re.findall(r'(\w+)="([^"]*)"', challenge))
+          realm = params.pop("realm")
+          headers = {}
+          secret = os.environ.get("MAAP_PRIVATE_REGISTRY_TOKEN")
+          private = os.environ.get("MAAP_PRIVATE_DOCKER_REGISTRY", "").split("://")[-1].split("/")[0]
+          if secret and host == private:
+              headers["Authorization"] = "Basic " + base64.b64encode(("gitlab-ci-token:" + secret).encode()).decode()
+          body = json.loads(fetch(realm + "?" + urllib.parse.urlencode(params), headers))
+          return body.get("token") or body["access_token"]
+
+
+      def main(image):
+          host, _, path = image.partition("/")
+          if "@" in path:
+              repo, ref = path.split("@", 1)
+          else:
+              repo, _, ref = path.rpartition(":")
+          if "." not in host or not repo or not ref:
+              raise ValueError("expected <registry host>/<repository>:<tag>, got " + image)
+          base = "https://%s/v2/%s/manifests/" % (host, repo)
+          headers = {"Accept": ACCEPT}
+          try:
+              raw = fetch(base + ref, headers)
+          except urllib.error.HTTPError as err:
+              if err.code != 401:
+                  raise
+              headers["Authorization"] = "Bearer " + token_for(err.headers["WWW-Authenticate"], host)
+              raw = fetch(base + ref, headers)
+          digests = ["sha256:" + hashlib.sha256(raw).hexdigest()]
+          manifest = json.loads(raw)
+          if "manifests" in manifest:
+              child = next(m["digest"] for m in manifest["manifests"]
+                           if m.get("platform", {}).get("os") == "linux"
+                           and m.get("platform", {}).get("architecture") == "amd64")
+              digests.append(child)
+              manifest = json.loads(fetch(base + child, headers))
+          digests.append(manifest["config"]["digest"])
+          print("\n".join(digests))
+
+
+      main(sys.argv[1])
+      PY
     # Inline build-ogc.sh script for self-contained template
     - |
       docker run -u 0:0 --entrypoint=/bin/bash \
@@ -288,11 +359,13 @@ deploy_to_hysds:
       -e MAAP_OGC_EXECUTOR_CONTAINER_NAME=$MAAP_OGC_EXECUTOR_CONTAINER_NAME \
       -e MAAP_OGC_EXECUTOR_CONTAINER_VERSION=$MAAP_OGC_EXECUTOR_CONTAINER_VERSION \
       -e MAAP_OGC_EXECUTOR_CONTAINER_URL=$MAAP_OGC_EXECUTOR_CONTAINER_URL \
+      -e MAAP_OGC_EXECUTOR_ON_CHANGE=$MAAP_OGC_EXECUTOR_ON_CHANGE \
       -e MAAP_PRIVATE_DOCKER_REGISTRY=$MAAP_PRIVATE_DOCKER_REGISTRY \
       -e MOZART_REST_URL=$MOZART_REST_URL \
       -e STORAGE=$STORAGE \
       -e GRQ_REST_URL=$GRQ_REST_URL \
       -e DPS_REGISTRY=$DPS_REGISTRY \
+      -e AWS_DEFAULT_REGION=$S3_REGION \
       ${VERDI_IMAGE} -c '
       set -e
       source /home/ops/verdi/bin/activate
@@ -306,23 +379,58 @@ deploy_to_hysds:
 
       echo "Building with $MAAP_OGC_EXECUTOR_CONTAINER_NAME:$MAAP_OGC_EXECUTOR_CONTAINER_VERSION"
 
-      # Login to private registry to pull MAAP executor image
-      echo "$MAAP_PRIVATE_REGISTRY_TOKEN" | docker login ${MAAP_PRIVATE_DOCKER_REGISTRY} -u gitlab-ci-token --password-stdin
+      ON_CHANGE="${MAAP_OGC_EXECUTOR_ON_CHANGE:-fail}"
+      if [ "$ON_CHANGE" != "fail" ] && [ "$ON_CHANGE" != "update" ]; then
+        echo "ERROR: MAAP_OGC_EXECUTOR_ON_CHANGE must be fail or update, got $ON_CHANGE"
+        exit 1
+      fi
 
+      # Log in only when the executor image is in the private MAAP registry. Public images need no login.
+      IMAGE_HOST="${MAAP_OGC_EXECUTOR_CONTAINER_URL%%/*}"
+      PRIVATE_HOST="${MAAP_PRIVATE_DOCKER_REGISTRY#*://}"
+      PRIVATE_HOST="${PRIVATE_HOST%%/*}"
+      if [ "$IMAGE_HOST" = "$PRIVATE_HOST" ]; then
+        set +x
+        echo "$MAAP_PRIVATE_REGISTRY_TOKEN" | docker login "$IMAGE_HOST" -u gitlab-ci-token --password-stdin
+        set -x
+      fi
+
+      # Docker tags must be lowercase
       CONTAINER="container-${MAAP_OGC_EXECUTOR_CONTAINER_NAME}:${MAAP_OGC_EXECUTOR_CONTAINER_VERSION}"
+      CONTAINER=${CONTAINER,,}
       DOCKER_URL="${DPS_REGISTRY}/${CONTAINER}"
 
       # Check if container already exists in HySDS
-      HTTP_CODE=$(curl -k -X "GET" -s -o /dev/null -w "%{http_code}" \
+      HTTP_CODE=$(curl -k -X "GET" -s -o container-info.json -w "%{http_code}" \
         "${MOZART_REST_URL}/container/info?id=${CONTAINER}" \
         -H "accept: application/json")
 
-      if [ "$HTTP_CODE" -eq 200 ]; then
-        echo "Success: ${MAAP_OGC_EXECUTOR_CONTAINER_NAME} Container already exists"
+      IMPORT=false
+      if [ "$HTTP_CODE" -eq 404 ]; then
+        echo "${CONTAINER} is not registered in HySDS"
+        IMPORT=true
+      elif [ "$HTTP_CODE" -eq 200 ]; then
+        # The tag may have been overwritten, so compare content and not only the name
+        REGISTERED=$(python3 -c "import json; print(json.load(open(\"container-info.json\"))[\"result\"].get(\"digest\", \"\"))")
+        if SOURCE_DIGESTS=$(python3 resolve_image_digests.py "${MAAP_OGC_EXECUTOR_CONTAINER_URL}"); then
+          if [ -n "$REGISTERED" ] && echo "$SOURCE_DIGESTS" | grep -qxF "$REGISTERED"; then
+            echo "${CONTAINER} in HySDS matches ${MAAP_OGC_EXECUTOR_CONTAINER_URL}, nothing to import"
+          elif [ "$ON_CHANGE" = "update" ]; then
+            echo "${MAAP_OGC_EXECUTOR_CONTAINER_URL} has changed since ${CONTAINER} was registered, importing it again"
+            IMPORT=true
+          else
+            echo "ERROR: ${MAAP_OGC_EXECUTOR_CONTAINER_URL} differs from the image registered as ${CONTAINER}. Publish a new executor version, or set MAAP_OGC_EXECUTOR_ON_CHANGE=update if this environment should follow the tag."
+            exit 1
+          fi
+        else
+          echo "WARNING: could not read ${MAAP_OGC_EXECUTOR_CONTAINER_URL}, keeping the ${CONTAINER} already registered in HySDS"
+        fi
       else
-        echo "Container not found (HTTP $HTTP_CODE), registering new container..."
-        # Docker tags must be lowercase
-        CONTAINER=${CONTAINER,,}
+        echo "ERROR: Mozart returned HTTP $HTTP_CODE for ${CONTAINER}"
+        exit 1
+      fi
+
+      if [ "$IMPORT" = "true" ]; then
         TAR="${CONTAINER}.tar"
         GZ="${TAR}.gz"
 
