@@ -365,6 +365,7 @@ deploy_to_hysds:
       -e STORAGE=$STORAGE \
       -e GRQ_REST_URL=$GRQ_REST_URL \
       -e DPS_REGISTRY=$DPS_REGISTRY \
+      -e AWS_DEFAULT_REGION=$S3_REGION \
       ${VERDI_IMAGE} -c '
       set -e
       source /home/ops/verdi/bin/activate
