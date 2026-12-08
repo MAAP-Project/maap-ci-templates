@@ -353,20 +353,20 @@ deploy_to_hysds:
     # Inline build-ogc.sh script for self-contained template
     - |
       docker run -u 0:0 --entrypoint=/bin/bash \
-      -v /var/run/docker.sock:/var/run/docker.sock:ro -v ${PWD}:${PWD} -w ${PWD} \
-      -e specification=$JOB_SPEC_PATH -e wiring=$HYSDS_IO_PATH -e TAG=$TAG -e NAME=$PROCESS_NAME_HYSDS \
-      -e MAAP_PRIVATE_REGISTRY_TOKEN=$MAAP_PRIVATE_REGISTRY_TOKEN \
-      -e MAAP_OGC_EXECUTOR_CONTAINER_NAME=$MAAP_OGC_EXECUTOR_CONTAINER_NAME \
-      -e MAAP_OGC_EXECUTOR_CONTAINER_VERSION=$MAAP_OGC_EXECUTOR_CONTAINER_VERSION \
-      -e MAAP_OGC_EXECUTOR_CONTAINER_URL=$MAAP_OGC_EXECUTOR_CONTAINER_URL \
-      -e MAAP_OGC_EXECUTOR_ON_CHANGE=$MAAP_OGC_EXECUTOR_ON_CHANGE \
-      -e MAAP_PRIVATE_DOCKER_REGISTRY=$MAAP_PRIVATE_DOCKER_REGISTRY \
-      -e MOZART_REST_URL=$MOZART_REST_URL \
-      -e STORAGE=$STORAGE \
-      -e GRQ_REST_URL=$GRQ_REST_URL \
-      -e DPS_REGISTRY=$DPS_REGISTRY \
-      -e AWS_DEFAULT_REGION=$S3_REGION \
-      ${VERDI_IMAGE} -c '
+      -v /var/run/docker.sock:/var/run/docker.sock:ro -v "${PWD}:${PWD}" -w "${PWD}" \
+      -e specification="$JOB_SPEC_PATH" -e wiring="$HYSDS_IO_PATH" -e TAG="$TAG" -e NAME="$PROCESS_NAME_HYSDS" \
+      -e MAAP_PRIVATE_REGISTRY_TOKEN="$MAAP_PRIVATE_REGISTRY_TOKEN" \
+      -e MAAP_OGC_EXECUTOR_CONTAINER_NAME="$MAAP_OGC_EXECUTOR_CONTAINER_NAME" \
+      -e MAAP_OGC_EXECUTOR_CONTAINER_VERSION="$MAAP_OGC_EXECUTOR_CONTAINER_VERSION" \
+      -e MAAP_OGC_EXECUTOR_CONTAINER_URL="$MAAP_OGC_EXECUTOR_CONTAINER_URL" \
+      -e MAAP_OGC_EXECUTOR_ON_CHANGE="$MAAP_OGC_EXECUTOR_ON_CHANGE" \
+      -e MAAP_PRIVATE_DOCKER_REGISTRY="$MAAP_PRIVATE_DOCKER_REGISTRY" \
+      -e MOZART_REST_URL="$MOZART_REST_URL" \
+      -e STORAGE="$STORAGE" \
+      -e GRQ_REST_URL="$GRQ_REST_URL" \
+      -e DPS_REGISTRY="$DPS_REGISTRY" \
+      -e AWS_DEFAULT_REGION="$S3_REGION" \
+      "${VERDI_IMAGE}" -c '
       set -e
       source /home/ops/verdi/bin/activate
       set -x
