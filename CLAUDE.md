@@ -43,6 +43,7 @@ Required variables that must be set in GitLab CI/CD settings:
 - `MAAP_OGC_EXECUTOR_CONTAINER_URL`: Full URL to the MAAP OGC executor container image
 - `MAAP_PRIVATE_DOCKER_REGISTRY`: Private Docker registry URL for MAAP images
 - `MAAP_PRIVATE_REGISTRY_TOKEN`: Authentication token for private registry access
+- `MAAP_OGC_EXECUTOR_ON_CHANGE`: What to do when the executor image no longer matches the one registered in HySDS: `fail` (default) or `update`
 
 **HySDS Configuration:**
 - `MOZART_REST_URL`: HySDS Mozart REST API endpoint
