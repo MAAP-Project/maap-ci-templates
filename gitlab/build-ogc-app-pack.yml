@@ -118,7 +118,7 @@ generate_ogc_app_pack:
   timeout: 7 minutes
   script:
     - echo "Generating OGC application package for image $FULLY_QUALIFIED_IMAGE_URL"
-    - git clone https://github.com/MAAP-Project/ogc-app-pack-generator.git
+    - git clone --depth 1 --single-branch --branch 1.2.0 https://github.com/MAAP-Project/ogc-app-pack-generator.git
     - pip install -r ogc-app-pack-generator/requirements.txt
     - |
       python3 - <<'EOF'
