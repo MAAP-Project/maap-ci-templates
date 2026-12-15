@@ -118,7 +118,7 @@ generate_ogc_app_pack:
   timeout: 7 minutes
   script:
     - echo "Generating OGC application package for image $FULLY_QUALIFIED_IMAGE_URL"
-    - git clone https://github.com/MAAP-Project/ogc-app-pack-generator.git
+    - git clone --depth 1 --single-branch --branch 1.2.0 https://github.com/MAAP-Project/ogc-app-pack-generator.git
     - pip install -r ogc-app-pack-generator/requirements.txt
     - |
       python3 - <<'EOF'
@@ -144,7 +144,7 @@ generate_ogc_app_pack:
     - export DOCKER_TAG=$FULLY_QUALIFIED_IMAGE_URL
     - !reference [.resolve_repository_url, script]
     - export GIT_COMMIT_HASH="$(git ls-remote ${REPOSITORY_URL} "refs/heads/${BRANCH_REF}" "refs/tags/${BRANCH_REF}" | awk 'NR==1 {print $1}')"
-    - python3 ogc-app-pack-generator/build_cwl_workflow.py --yaml-file algo_config.yaml --cwl-template-file ogc-app-pack-generator/templates/process.v1_2.cwl
+    - python3 ogc-app-pack-generator/build_cwl_workflow.py --config-file algo_config.yaml --cwl-template-file ogc-app-pack-generator/templates/process.v1_2.cwl
     - echo "CWL file generated successfully at cwl_workflows/process.cwl"
     - |
       # Publish process.cwl with retry logic to handle transient failures
