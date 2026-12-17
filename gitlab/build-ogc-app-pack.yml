@@ -1,3 +1,17 @@
+# Name the pipeline after the image being built (<image>:<tag>). IMAGE_NAME ({namespace}/{algorithm_name}) and
+# IMAGE_TAG (algorithm version) are sent by the MAAP API when it triggers the pipeline. Fall back
+# to the GitLab default name (the commit title) for manual runs that do not set them. Both rules are unconditional so this
+# does not change which pipelines get created; the job-level rules still decide that.
+workflow:
+  rules:
+    - if: $IMAGE_NAME && $IMAGE_TAG
+      variables:
+        PIPELINE_NAME: "$IMAGE_NAME:$IMAGE_TAG"
+    - when: always
+      variables:
+        PIPELINE_NAME: "$CI_COMMIT_TITLE"
+  name: $PIPELINE_NAME
+
 stages:
   - build
   - generate
